@@ -1,0 +1,81 @@
+package com.tempbox;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.client.RestClient;
+
+import java.util.*;
+
+@RestController
+@RequestMapping("/api")
+public class MailController {
+
+    private static final String BASE = "https://www.1secmail.com/api/v1/";
+    private final RestClient http = RestClient.create();
+    private final ObjectMapper json = new ObjectMapper();
+
+    @PostMapping("/create")
+    public ResponseEntity<?> createInbox() {
+        try {
+            String body = http.get()
+                .uri(BASE + "?action=genRandomMailbox&count=1")
+                .retrieve()
+                .body(String.class);
+            JsonNode arr = json.readTree(body);
+            if (!arr.isArray() || arr.isEmpty()) {
+                return ResponseEntity.status(500).body(Map.of("error", "1secmail returned empty"));
+            }
+            String email = arr.get(0).asText();
+            String[] parts = email.split("@");
+            return ResponseEntity.ok(Map.of(
+                "address", email,
+                "login", parts[0],
+                "domain", parts[1]
+            ));
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    @GetMapping("/messages/{login}/{domain}")
+    public ResponseEntity<?> getMessages(@PathVariable String login, @PathVariable String domain) {
+        try {
+            String url = BASE + "?action=getMessages&login=" + login + "&domain=" + domain;
+            String body = http.get().uri(url).retrieve().body(String.class);
+            JsonNode arr = json.readTree(body);
+            List<Map<String, Object>> out = new ArrayList<>();
+            for (JsonNode m : arr) {
+                out.add(Map.of(
+                    "id", m.path("id").asInt(),
+                    "from", m.path("from").asText("?"),
+                    "subject", m.path("subject").asText("(no subject)"),
+                    "date", m.path("date").asText("")
+                ));
+            }
+            return ResponseEntity.ok(out);
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body(Map.of("error", e.getMessage()));
+        }
+    }
+
+    @GetMapping("/message/{login}/{domain}/{id}")
+    public ResponseEntity<?> getMessage(@PathVariable String login,
+                                        @PathVariable String domain,
+                                        @PathVariable int id) {
+        try {
+            String url = BASE + "?action=readMessage&login=" + login + "&domain=" + domain + "&id=" + id;
+            String body = http.get().uri(url).retrieve().body(String.class);
+            JsonNode d = json.readTree(body);
+            return ResponseEntity.ok(Map.of(
+                "from", d.path("from").asText("?"),
+                "subject", d.path("subject").asText(""),
+                "text", d.path("textBody").asText(""),
+                "html", d.path("htmlBody").asText("")
+            ));
+        } catch (Exception e) {
+            return ResponseEntity.status(500).body(Map.of("error", e.getMessage()));
+        }
+    }
+}
